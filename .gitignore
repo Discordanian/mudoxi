@@ -1,4 +1,16 @@
+# Rust / Cargo
 /target
+**/*.rs.bk
+*.pdb
 
-# Vendored third-party source (original MudMaster CVS repo & checkout) — not my code
+# Vendored third-party source — not my code
 /vendor
+
+# macOS
+.DS_Store
+
+AGENTS.md
+
+# Editor / IDE local files
+*.swp
+*~
