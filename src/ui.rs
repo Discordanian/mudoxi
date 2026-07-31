@@ -7,10 +7,11 @@
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Style, Stylize};
+use ratatui::style::{Color, Modifier, Style, Stylize};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Borders, Paragraph};
 
+use crate::ansi::{self, Segment};
 use crate::app::App;
 
 /// The input prompt shown to the left of the editable input line.
@@ -55,7 +56,7 @@ fn render_output(app: &mut App, frame: &mut Frame, area: Rect) {
         .iter()
         .skip(start)
         .take(height)
-        .map(|line| Line::from(line.clone()))
+        .map(|segments| to_line(segments))
         .collect();
 
     frame.render_widget(Paragraph::new(lines).block(block), area);
@@ -77,6 +78,66 @@ fn render_input(app: &App, frame: &mut Frame, area: Rect) {
         .saturating_add(prompt_width)
         .saturating_add(typed_width);
     frame.set_cursor_position((cursor_x, area.y));
+}
+
+/// Builds a `ratatui` line from a run of styled segments.
+fn to_line(segments: &[Segment]) -> Line<'static> {
+    let spans: Vec<Span<'static>> = segments
+        .iter()
+        .map(|segment| Span::styled(segment.text.clone(), to_style(segment.style)))
+        .collect();
+    Line::from(spans)
+}
+
+/// Converts a neutral [`ansi::Style`] into a `ratatui` [`Style`].
+fn to_style(style: ansi::Style) -> Style {
+    let mut result = Style::default();
+    if let Some(color) = style.fg {
+        result = result.fg(to_color(color));
+    }
+    if let Some(color) = style.bg {
+        result = result.bg(to_color(color));
+    }
+    if style.bold {
+        result = result.add_modifier(Modifier::BOLD);
+    }
+    if style.dim {
+        result = result.add_modifier(Modifier::DIM);
+    }
+    if style.italic {
+        result = result.add_modifier(Modifier::ITALIC);
+    }
+    if style.underline {
+        result = result.add_modifier(Modifier::UNDERLINED);
+    }
+    if style.reverse {
+        result = result.add_modifier(Modifier::REVERSED);
+    }
+    result
+}
+
+/// Maps a neutral [`ansi::Color`] to a `ratatui` [`Color`].
+const fn to_color(color: ansi::Color) -> Color {
+    match color {
+        ansi::Color::Black => Color::Black,
+        ansi::Color::Red => Color::Red,
+        ansi::Color::Green => Color::Green,
+        ansi::Color::Yellow => Color::Yellow,
+        ansi::Color::Blue => Color::Blue,
+        ansi::Color::Magenta => Color::Magenta,
+        ansi::Color::Cyan => Color::Cyan,
+        ansi::Color::Gray => Color::Gray,
+        ansi::Color::DarkGray => Color::DarkGray,
+        ansi::Color::LightRed => Color::LightRed,
+        ansi::Color::LightGreen => Color::LightGreen,
+        ansi::Color::LightYellow => Color::LightYellow,
+        ansi::Color::LightBlue => Color::LightBlue,
+        ansi::Color::LightMagenta => Color::LightMagenta,
+        ansi::Color::LightCyan => Color::LightCyan,
+        ansi::Color::White => Color::White,
+        ansi::Color::Indexed(index) => Color::Indexed(index),
+        ansi::Color::Rgb(r, g, b) => Color::Rgb(r, g, b),
+    }
 }
 
 /// Renders the status line: scroll state on the left, key hints on the right.

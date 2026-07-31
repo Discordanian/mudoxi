@@ -13,6 +13,7 @@ use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
+use crate::ansi::{Ansi, Segment};
 use crate::net::{self, Connection, NetUpdate};
 use crate::ui;
 
@@ -27,8 +28,9 @@ pub struct App {
     should_quit: bool,
     /// The line currently being edited at the input prompt.
     pub(crate) input: String,
-    /// Scrollback buffer: every line that has been shown in the output pane.
-    pub(crate) output: Vec<String>,
+    /// Scrollback buffer: every line shown in the output pane, each already
+    /// split into styled segments.
+    pub(crate) output: Vec<Vec<Segment>>,
     /// Previously submitted input lines, oldest first, for Up/Down recall.
     history: Vec<String>,
     /// Position within `history` while recalling, or `None` when editing fresh.
@@ -42,6 +44,9 @@ pub struct App {
     /// The active session, if a connection was requested. `None` when running
     /// as an offline shell.
     connection: Option<Connection>,
+    /// Stateful ANSI parser for incoming server text (colour persists across
+    /// lines, like a real terminal).
+    ansi: Ansi,
 }
 
 impl App {
@@ -64,13 +69,14 @@ impl App {
         Self {
             should_quit: false,
             input: String::new(),
-            output: vec![format!("*** {banner}")],
+            output: vec![vec![Segment::plain(format!("*** {banner}"))]],
             history: Vec::new(),
             history_cursor: None,
             scroll_offset: 0,
             viewport_height: 0,
             net_rx,
             connection,
+            ansi: Ansi::default(),
         }
     }
 
@@ -93,8 +99,13 @@ impl App {
     fn drain_network(&mut self) {
         while let Ok(update) = self.net_rx.try_recv() {
             match update {
-                NetUpdate::Line(line) => self.output.push(line),
-                NetUpdate::Status(status) => self.output.push(format!("*** {status}")),
+                NetUpdate::Line(line) => {
+                    let segments = self.ansi.parse(&line);
+                    self.output.push(segments);
+                }
+                NetUpdate::Status(status) => self
+                    .output
+                    .push(vec![Segment::plain(format!("*** {status}"))]),
             }
         }
     }
@@ -139,7 +150,7 @@ impl App {
         if line.is_empty() {
             return;
         }
-        self.output.push(format!("> {line}"));
+        self.output.push(vec![Segment::plain(format!("> {line}"))]);
         if let Some(connection) = &self.connection {
             connection.send(&line);
         }
