@@ -1,10 +1,14 @@
 //! mudoxi — a MUD client rewrite of `MudMaster` as a Rust TUI.
 //!
-//! Entry point: sets up/tears down the terminal and hands control to [`App`].
-//! The application state and event loop live in [`app`]; all rendering lives in
-//! [`ui`]. Networking and the scripting engine arrive in later phases.
+//! Entry point: builds a `tokio` runtime for networking, sets up/tears down the
+//! terminal, and hands control to [`App`]. The application state and event loop
+//! live in [`app`]; rendering lives in [`ui`]; TCP/telnet I/O lives in [`net`].
+//!
+//! Usage: `mudoxi [host:port]`. With an address it connects on startup; without
+//! one it runs as an offline shell.
 
 mod app;
+mod net;
 mod ui;
 
 use std::io;
@@ -12,8 +16,13 @@ use std::io;
 use app::App;
 
 fn main() -> io::Result<()> {
+    let runtime = tokio::runtime::Runtime::new()?;
+    let _guard = runtime.enter();
+
+    let addr = std::env::args().nth(1);
+
     let mut terminal = ratatui::init();
-    let result = App::default().run(&mut terminal);
+    let result = App::new(addr).run(&mut terminal);
     ratatui::restore();
     result
 }

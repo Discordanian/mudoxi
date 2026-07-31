@@ -11,14 +11,17 @@ use std::time::Duration;
 
 use ratatui::DefaultTerminal;
 use ratatui::crossterm::event::{self, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
+use crate::net::{self, Connection, NetUpdate};
 use crate::ui;
 
-/// How long to wait for an input event before re-drawing.
-const TICK: Duration = Duration::from_millis(250);
+/// How long to wait for an input event before re-drawing. Kept short so output
+/// arriving from the network is drained and shown promptly.
+const TICK: Duration = Duration::from_millis(50);
 
 /// The full application state for the TUI shell.
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct App {
     /// Set once the user asks to quit; ends the event loop.
     should_quit: bool,
@@ -34,9 +37,43 @@ pub struct App {
     pub(crate) scroll_offset: usize,
     /// Height (in lines) of the output viewport, updated on each draw.
     pub(crate) viewport_height: usize,
+    /// Receives output and status messages from the network layer.
+    net_rx: UnboundedReceiver<NetUpdate>,
+    /// The active session, if a connection was requested. `None` when running
+    /// as an offline shell.
+    connection: Option<Connection>,
 }
 
 impl App {
+    /// Builds the app. If `addr` is `Some`, starts connecting to it in the
+    /// background; otherwise runs as an offline shell.
+    ///
+    /// Must be called from within a `tokio` runtime context.
+    #[must_use]
+    pub fn new(addr: Option<String>) -> Self {
+        let (net_tx, net_rx) = unbounded_channel();
+        let (connection, banner) = addr.map_or_else(
+            || {
+                (
+                    None,
+                    "mudoxi — offline (pass host:port to connect)".to_owned(),
+                )
+            },
+            |addr| (Some(net::connect(addr, net_tx)), "connecting…".to_owned()),
+        );
+        Self {
+            should_quit: false,
+            input: String::new(),
+            output: vec![format!("*** {banner}")],
+            history: Vec::new(),
+            history_cursor: None,
+            scroll_offset: 0,
+            viewport_height: 0,
+            net_rx,
+            connection,
+        }
+    }
+
     /// Runs the event loop until the user quits.
     ///
     /// # Errors
@@ -45,10 +82,21 @@ impl App {
     /// terminal.
     pub fn run(&mut self, terminal: &mut DefaultTerminal) -> io::Result<()> {
         while !self.should_quit {
+            self.drain_network();
             terminal.draw(|frame| ui::render(self, frame))?;
             self.handle_events()?;
         }
         Ok(())
+    }
+
+    /// Moves any pending network output/status into the scrollback buffer.
+    fn drain_network(&mut self) {
+        while let Ok(update) = self.net_rx.try_recv() {
+            match update {
+                NetUpdate::Line(line) => self.output.push(line),
+                NetUpdate::Status(status) => self.output.push(format!("*** {status}")),
+            }
+        }
     }
 
     fn handle_events(&mut self) -> io::Result<()> {
@@ -92,6 +140,9 @@ impl App {
             return;
         }
         self.output.push(format!("> {line}"));
+        if let Some(connection) = &self.connection {
+            connection.send(&line);
+        }
         self.history.push(line);
     }
 
