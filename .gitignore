@@ -1,0 +1,4 @@
+/target
+
+# Vendored third-party source (original MudMaster CVS repo & checkout) — not my code
+/vendor
