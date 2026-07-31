@@ -1,12 +1,9 @@
 //! TCP networking for a single session.
 //!
-//! A plain TCP connection over `tokio`. A reader task feeds received bytes
-//! through a [`Telnet`] filter (see [`crate::telnet`]): game text is turned
-//! into whole lines and forwarded to the UI as [`NetUpdate::Line`], negotiation
-//! replies are routed back to the writer task, and prompt boundaries (`GA` /
-//! end-of-record) flush a partial line so prompts display without a trailing
-//! newline. A writer task drains outgoing byte frames and writes them to the
-//! socket. Bytes are treated as lossy UTF-8; ANSI parsing is a later slice.
+//! A reader task feeds received bytes through a [`Telnet`] filter: game text
+//! becomes whole lines ([`NetUpdate::Line`]), negotiation replies are routed
+//! back to the writer task, and prompt boundaries flush a partial line. A
+//! writer task drains outgoing byte frames to the socket. Bytes are lossy UTF-8.
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -31,9 +28,8 @@ pub struct Connection {
 }
 
 impl Connection {
-    /// Queues a line to be sent to the server (a trailing CRLF is added).
-    /// Dropped silently if the socket has already closed; the UI learns about
-    /// that via a [`NetUpdate::Status`].
+    /// Queues a line to send (a trailing CRLF is added). Dropped silently if the
+    /// socket has closed; the UI learns about that via a [`NetUpdate::Status`].
     pub fn send(&self, line: &str) {
         let _ = self.outgoing.send(format!("{line}\r\n").into_bytes());
     }
@@ -132,8 +128,8 @@ fn handle_event(
     }
 }
 
-/// Drains every complete (newline-terminated) line out of `pending`, leaving any
-/// trailing partial line in place for the next read.
+/// Drains complete (newline-terminated) lines, leaving any partial line for the
+/// next read.
 fn emit_complete_lines(pending: &mut String, updates: &UnboundedSender<NetUpdate>) {
     while let Some(pos) = pending.find('\n') {
         let end = pos.saturating_add(1);
@@ -143,7 +139,7 @@ fn emit_complete_lines(pending: &mut String, updates: &UnboundedSender<NetUpdate
     }
 }
 
-/// Emits whatever partial line remains (a prompt, or leftovers at disconnect).
+/// Emits any partial line that remains (a prompt, or leftovers at disconnect).
 fn flush_pending(pending: &mut String, updates: &UnboundedSender<NetUpdate>) {
     if !pending.is_empty() {
         let line = std::mem::take(pending);

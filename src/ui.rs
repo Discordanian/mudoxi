@@ -1,9 +1,8 @@
 //! Rendering for the TUI shell.
 //!
-//! This module is deliberately thin: it reads state from [`crate::app::App`]
-//! and paints it. The only state it writes back is the output viewport height,
-//! which the event loop needs to size a page for scrollback, and a clamp of the
-//! scroll offset once the real viewport size is known.
+//! Deliberately thin: reads state from [`crate::app::App`] and paints it. The
+//! only writes back are the output viewport height (so the event loop can size a
+//! page) and a clamp of the scroll offset once the viewport size is known.
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -14,10 +13,8 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use crate::ansi::{self, Segment};
 use crate::app::App;
 
-/// The input prompt shown to the left of the editable input line.
 const PROMPT: &str = "> ";
 
-/// Draws the whole UI for one frame.
 pub fn render(app: &mut App, frame: &mut Frame) {
     let [title, body, input, status] = Layout::vertical([
         Constraint::Length(1),
@@ -34,8 +31,8 @@ pub fn render(app: &mut App, frame: &mut Frame) {
     render_status(app, frame, status);
 }
 
-/// Renders the scrollback buffer, clamping the scroll offset and recording the
-/// viewport height on `app` for the event loop's paging logic.
+/// Clamps the scroll offset and records the viewport height on `app`, which the
+/// event loop needs for paging.
 fn render_output(app: &mut App, frame: &mut Frame, area: Rect) {
     let block = Block::default().borders(Borders::ALL).title(" output ");
     let inner = block.inner(area);
@@ -62,8 +59,7 @@ fn render_output(app: &mut App, frame: &mut Frame, area: Rect) {
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-/// Renders the editable input line and places the terminal cursor at the end
-/// of the typed text.
+/// Also places the terminal cursor at the end of the typed text.
 fn render_input(app: &App, frame: &mut Frame, area: Rect) {
     let line = Line::from(vec![
         Span::styled(PROMPT, Style::new().dim()),
@@ -80,7 +76,6 @@ fn render_input(app: &App, frame: &mut Frame, area: Rect) {
     frame.set_cursor_position((cursor_x, area.y));
 }
 
-/// Builds a `ratatui` line from a run of styled segments.
 fn to_line(segments: &[Segment]) -> Line<'static> {
     let spans: Vec<Span<'static>> = segments
         .iter()

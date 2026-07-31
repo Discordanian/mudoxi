@@ -1,19 +1,15 @@
 //! Telnet (RFC 854) option filtering for the incoming byte stream.
 //!
-//! MUD servers interleave telnet control sequences (`IAC` commands and option
-//! negotiation) with the actual game text. This module is a small, pure state
-//! machine that separates the two: it strips control sequences out of the
-//! displayed output, produces the bytes we should send back to negotiate, and
-//! flags prompt boundaries (`GA` / end-of-record) so the UI can flush a partial
-//! line that has no trailing newline.
+//! A small pure state machine that strips telnet control sequences out of the
+//! displayed text, produces negotiation replies, and flags prompt boundaries
+//! (`GA` / end-of-record) so the UI can flush a partial line with no newline.
 //!
-//! Negotiation policy is deliberately conservative for this first slice: we
-//! refuse every option (reply `DONT` to `WILL`, `WONT` to `DO`, and stay silent
-//! on `WONT`/`DONT`). That is the classic loop-free "reject everything" stance —
-//! it keeps a session stable without us having to implement any option yet.
+//! Policy is deliberately conservative: refuse every option (`DONT` to `WILL`,
+//! `WONT` to `DO`, silent on `WONT`/`DONT`) — the loop-free "reject everything"
+//! stance that keeps a session stable without implementing any option yet.
 //!
-//! Byte constants mirror the reference client (`vendor/mm2k-checkout/MudMaster/
-//! Client/Telnet.h`), which uses the standard RFC values.
+//! Byte constants mirror `vendor/mm2k-checkout/MudMaster/Client/Telnet.h`
+//! (standard RFC values).
 
 /// Interpret As Command — introduces a telnet command.
 const IAC: u8 = 255;
@@ -129,7 +125,6 @@ impl Telnet {
     }
 }
 
-/// Emits a [`TelnetEvent::Data`] for any accumulated bytes, then clears them.
 fn flush_data(data: &mut Vec<u8>, events: &mut Vec<TelnetEvent>) {
     if !data.is_empty() {
         events.push(TelnetEvent::Data(std::mem::take(data)));

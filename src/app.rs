@@ -1,10 +1,8 @@
 //! Application state and the main event loop.
 //!
-//! `App` owns everything the TUI shell needs in Phase 1: the current input
-//! line, a scrollback buffer of output lines, input history, and the scroll
-//! position. It handles keyboard input and drives redraws; the actual drawing
-//! is delegated to [`crate::ui`]. No networking or scripting yet — pressing
-//! Enter simply echoes the typed line into the scrollback buffer.
+//! `App` owns the TUI shell state — input line, scrollback, history, scroll
+//! position — handles keys, and drives redraws. Drawing lives in [`crate::ui`];
+//! network I/O arrives over a channel from [`crate::net`].
 
 use std::io;
 use std::time::Duration;
@@ -17,43 +15,31 @@ use crate::ansi::{Ansi, Segment};
 use crate::net::{self, Connection, NetUpdate};
 use crate::ui;
 
-/// How long to wait for an input event before re-drawing. Kept short so output
-/// arriving from the network is drained and shown promptly.
+/// Input poll timeout; kept short so network output is drained and shown promptly.
 const TICK: Duration = Duration::from_millis(50);
 
-/// The full application state for the TUI shell.
 #[derive(Debug)]
 pub struct App {
-    /// Set once the user asks to quit; ends the event loop.
     should_quit: bool,
-    /// The line currently being edited at the input prompt.
     pub(crate) input: String,
-    /// Scrollback buffer: every line shown in the output pane, each already
-    /// split into styled segments.
+    /// Every output line, pre-split into styled segments.
     pub(crate) output: Vec<Vec<Segment>>,
-    /// Previously submitted input lines, oldest first, for Up/Down recall.
     history: Vec<String>,
     /// Position within `history` while recalling, or `None` when editing fresh.
     history_cursor: Option<usize>,
-    /// Number of lines scrolled up from the bottom of the scrollback buffer.
+    /// Lines scrolled up from the bottom of the scrollback.
     pub(crate) scroll_offset: usize,
-    /// Height (in lines) of the output viewport, updated on each draw.
+    /// Output viewport height, updated each draw; used to size a page.
     pub(crate) viewport_height: usize,
-    /// Receives output and status messages from the network layer.
     net_rx: UnboundedReceiver<NetUpdate>,
-    /// The active session, if a connection was requested. `None` when running
-    /// as an offline shell.
+    /// The active session, or `None` when running offline.
     connection: Option<Connection>,
-    /// Stateful ANSI parser for incoming server text (colour persists across
-    /// lines, like a real terminal).
     ansi: Ansi,
 }
 
 impl App {
-    /// Builds the app. If `addr` is `Some`, starts connecting to it in the
-    /// background; otherwise runs as an offline shell.
-    ///
-    /// Must be called from within a `tokio` runtime context.
+    /// Builds the app, connecting to `addr` in the background if given, else
+    /// running offline. Must be called within a `tokio` runtime context.
     #[must_use]
     pub fn new(addr: Option<String>) -> Self {
         let (net_tx, net_rx) = unbounded_channel();
@@ -95,7 +81,6 @@ impl App {
         Ok(())
     }
 
-    /// Moves any pending network output/status into the scrollback buffer.
     fn drain_network(&mut self) {
         while let Ok(update) = self.net_rx.try_recv() {
             match update {
@@ -141,7 +126,6 @@ impl App {
         }
     }
 
-    /// Moves the current input line into the scrollback buffer and history.
     fn submit_input(&mut self) {
         let line = std::mem::take(&mut self.input);
         self.history_cursor = None;
@@ -157,7 +141,6 @@ impl App {
         self.history.push(line);
     }
 
-    /// Recalls the previous history entry (older), moving the cursor up.
     fn recall_previous(&mut self) {
         if self.history.is_empty() {
             return;
@@ -170,8 +153,7 @@ impl App {
         }
     }
 
-    /// Recalls the next history entry (newer); stepping past the end clears the
-    /// input line so the user is back to editing fresh text.
+    /// Stepping past the newest entry clears the input, back to fresh editing.
     fn recall_next(&mut self) {
         let Some(current) = self.history_cursor else {
             return;
@@ -186,13 +168,11 @@ impl App {
         }
     }
 
-    /// Scrolls the output pane one page toward older lines.
     fn scroll_up(&mut self) {
         let page = self.viewport_height.max(1);
         self.scroll_offset = self.scroll_offset.saturating_add(page);
     }
 
-    /// Scrolls the output pane one page toward newer lines.
     fn scroll_down(&mut self) {
         let page = self.viewport_height.max(1);
         self.scroll_offset = self.scroll_offset.saturating_sub(page);

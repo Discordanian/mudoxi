@@ -1,24 +1,13 @@
-//! ANSI escape-sequence parsing into neutral styled text segments.
+//! ANSI escape parsing into neutral styled text [`Segment`]s.
 //!
-//! MUD output carries SGR ("Select Graphic Rendition") escape sequences —
-//! `ESC [ … m` — for colours and attributes. This module is a pure, stateful
-//! parser that turns a line of text with embedded escapes into a list of
-//! [`Segment`]s, each a run of text plus the [`Style`] in effect for it. Colours
-//! are kept as neutral values here; the mapping to `ratatui` styles lives in the
-//! (deliberately thin) UI layer.
-//!
-//! The parser is stateful across calls: SGR state (the "current" style) carries
-//! from one line to the next, matching how a real terminal behaves when a colour
-//! is set and not reset before the newline.
-//!
-//! Non-SGR escape sequences (cursor movement, screen clears, …) are recognised
-//! and discarded rather than rendered as garbage. 256-colour (`38;5;n`) and
-//! true-colour (`38;2;r;g;b`) selectors are supported; anything unrecognised is
-//! ignored.
+//! Parses SGR (`ESC [ … m`) sequences into runs of text plus the [`Style`] in
+//! effect. Colours stay neutral here; mapping to `ratatui` lives in the UI.
+//! State persists across calls, matching a real terminal when a colour isn't
+//! reset before the newline. Non-SGR sequences are parsed and discarded rather
+//! than shown as garbage. 256-colour (`38;5;n`) and true-colour (`38;2;r;g;b`)
+//! selectors are supported.
 
-/// A colour, in the terminal's own terms. Named variants map 1:1 to the 16
-/// standard ANSI colours; `Indexed`/`Rgb` cover the 256-colour and true-colour
-/// selectors.
+/// A terminal colour: the 16 named ANSI colours, plus 256-colour and true-colour.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Color {
     Black,
@@ -42,8 +31,8 @@ pub enum Color {
 }
 
 /// The visual attributes in effect for a run of text.
-// More than three bools, but each is an independent, orthogonal SGR attribute;
-// grouping them into sub-structs would only obscure the mapping to the codes.
+// Each bool is an independent SGR attribute; grouping them would only obscure
+// the mapping to the codes.
 #[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Style {
@@ -173,7 +162,6 @@ impl Ansi {
     }
 }
 
-/// Emits a [`Segment`] for any buffered text, then clears the buffer.
 fn flush(buf: &mut String, style: Style, segments: &mut Vec<Segment>) {
     if !buf.is_empty() {
         segments.push(Segment {
@@ -203,7 +191,6 @@ fn parse_extended(codes: &mut std::vec::IntoIter<u16>) -> Option<Color> {
     }
 }
 
-/// Pulls the next parameter as a `u8`, if present and in range.
 fn take_u8(codes: &mut std::vec::IntoIter<u16>) -> Option<u8> {
     codes.next().and_then(|value| u8::try_from(value).ok())
 }
